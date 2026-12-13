@@ -1,0 +1,8 @@
+/build/
+/dist/
+/farlink-openwrt
+/farlink-router
+*.test
+*.ipk
+*.apk
+.DS_Store

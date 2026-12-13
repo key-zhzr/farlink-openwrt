@@ -1,0 +1,158 @@
+name: Release Farlink OpenWrt
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 版本号（例如 v1.0.0）
+        type: string
+        required: true
+      build_amd64:
+        description: 构建 x86_64
+        type: boolean
+        default: true
+      build_arm64:
+        description: 构建 ARM64
+        type: boolean
+        default: true
+      build_armv7:
+        description: 构建 ARMv7
+        type: boolean
+        default: true
+      build_mipsle:
+        description: 构建 MIPS 小端（软浮点）
+        type: boolean
+        default: true
+      build_mips:
+        description: 构建 MIPS 大端（软浮点）
+        type: boolean
+        default: true
+      build_riscv64:
+        description: 构建 RISC-V 64
+        type: boolean
+        default: true
+      prerelease:
+        description: 标为预发布版本
+        type: boolean
+        default: false
+      build_only:
+        description: 仅上传 workflow artifacts，不创建 GitHub Release
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: farlink-openwrt-release-${{ inputs.version || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Assemble OpenWrt release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+    steps:
+      - name: Check out release sources
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Prepare release plan
+        id: plan
+        env:
+          REQUESTED: ${{ inputs.version || github.ref_name }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          BUILD_AMD64: ${{ github.event_name == 'push' || inputs.build_amd64 }}
+          BUILD_ARM64: ${{ github.event_name == 'push' || inputs.build_arm64 }}
+          BUILD_ARMV7: ${{ github.event_name == 'push' || inputs.build_armv7 }}
+          BUILD_MIPSLE: ${{ github.event_name == 'push' || inputs.build_mipsle }}
+          BUILD_MIPS: ${{ github.event_name == 'push' || inputs.build_mips }}
+          BUILD_RISCV64: ${{ github.event_name == 'push' || inputs.build_riscv64 }}
+        run: |
+          set -euo pipefail
+          tag=v${REQUESTED#v}
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+][a-zA-Z0-9.+-]+)?$ ]]; then
+            echo 'Expected version vX.Y.Z with an optional release suffix' >&2
+            exit 1
+          fi
+          platforms=()
+          for arch in amd64 arm64 armv7 mipsle mips riscv64; do
+            key=BUILD_${arch^^}
+            if [[ ${!key} == true ]]; then platforms+=("$arch"); fi
+          done
+          if (( ${#platforms[@]} == 0 )); then
+            echo 'Select at least one architecture' >&2
+            exit 1
+          fi
+          prerelease=${PRERELEASE:-false}
+          if [[ "$GITHUB_EVENT_NAME" == push && "$tag" == *-* ]]; then prerelease=true; fi
+          {
+            echo "tag=$tag"
+            echo "platforms=${platforms[*]}"
+            echo "prerelease=$prerelease"
+          } | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache-dependency-path: go.sum
+      - name: Test and build requested static binaries and packages
+        env:
+          VERSION: ${{ steps.plan.outputs.tag }}
+          PLATFORMS: ${{ steps.plan.outputs.platforms }}
+        run: |
+          set -euo pipefail
+          go vet ./...
+          go test -race ./...
+          read -ra archs <<< "$PLATFORMS"
+          scripts/build-openwrt.sh "${archs[@]}"
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          for arch in "${archs[@]}"; do
+            file "farlink-router-linux-$arch" | grep -F 'statically linked'
+            tar -tzf "farlink-router-linux-$arch.tar.gz"
+          done
+      - name: Upload verified release files
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: farlink-openwrt-${{ steps.plan.outputs.tag }}
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: build
+    if: github.event_name == 'push' || !inputs.build_only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download release files
+        uses: actions/download-artifact@v4
+        with:
+          name: farlink-openwrt-${{ needs.build.outputs.tag }}
+          path: release-files
+      - name: Publish Farlink OpenWrt release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+          PRERELEASE: ${{ needs.build.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          cd release-files
+          sha256sum -c SHA256SUMS.txt
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists" >&2
+            exit 1
+          fi
+          flags=(--generate-notes --target "$GITHUB_SHA" --title "Farlink OpenWrt $TAG")
+          if [[ "$PRERELEASE" == true ]]; then flags+=(--prerelease --latest=false); fi
+          gh release create "$TAG" "${flags[@]}" ./*

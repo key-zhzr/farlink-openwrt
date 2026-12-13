@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Farlink · {{.Name}}</title>
+<style>
+:root{font:16px/1.5 system-ui,sans-serif;color:#173047;background:#f0f5f7}
+body{max-width:52rem;margin:3rem auto;padding:0 1rem}header,.row,form{display:flex;flex-wrap:wrap;align-items:center;gap:.7rem}header,.row{justify-content:space-between}
+h1,h2,p{margin:.35rem 0}h1{font-size:1.5rem}h2{font-size:1.15rem}small,code{overflow-wrap:anywhere;color:#486079}section{background:white;padding:1.15rem;margin:1rem 0;border-radius:.8rem}
+label{display:grid;gap:.3rem;flex:1}form{margin-top:.75rem;align-items:end}input,button{font:inherit;padding:.55rem .8rem;border-radius:.45rem;border:1px solid #aec1cf;min-width:0;box-sizing:border-box}input{width:100%}button{color:white;background:#095fad;border-color:transparent;cursor:pointer}button:hover{background:#163963}a{color:#0758a0}.secondary{color:#173047;background:#edf2f6}.secondary:hover{background:#d5e2e9}
+.row{border-top:1px solid #dbe4eb;margin-top:.75rem;padding-top:.75rem}.row form{margin:0}.online,.notice{color:#086b51}.offline{color:#9a450f}.notice{padding:.8rem 1rem;background:#d9f4ec;border-radius:.6rem}strong{overflow-wrap:anywhere}
+@media(max-width:35rem){body{margin:1rem auto}form label{flex-basis:100%}}
+</style>
+</head>
+<body>
+<header><h1>Farlink <small>OpenWrt</small></h1><a href="/">Refresh</a></header>
+{{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
+<section>
+<header><h2>{{.Name}}</h2><strong class="{{if .Online}}online{{else}}offline{{end}}">{{.Status}}</strong></header>
+<p><small>Local ID · <code>{{.Identity}}</code></small></p>
+{{if .ID}}
+<p>{{.Server}}<br><small>Router ID · <code>{{.ID}}</code></small></p>
+<form method="post" action="/forget"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="secondary">Forget local binding</button></form>
+{{else}}
+<p>Generate a pairing code in your Farlink account. Codes expire in ten minutes.</p>
+<form method="post" action="/bind">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Farlink server<input type="url" name="server" required placeholder="https://farlink.example:9099" value="{{.Server}}"></label>
+<label>Pairing code or access token<input type="password" name="credential" autocomplete="one-time-code" required></label>
+<button>Pair router</button>
+</form>
+{{end}}
+</section>
+<section>
+<h2>LAN devices · {{.Interface}}</h2>
+<p><small>ARP and DHCP records can include sleeping devices. Test wake works without a Farlink account.</small></p>
+{{if .Discovery}}<p class="offline">{{.Discovery}}</p>{{end}}
+{{range .Hosts}}
+<div class="row"><div><strong>{{if .Hostname}}{{.Hostname}}{{else}}Unknown host{{end}}</strong><br><code>{{.IP}} · {{.MAC}}</code></div>
+<form method="post" action="/wake"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="mac" value="{{.MAC}}"><button>Test wake</button></form></div>
+{{else}}<p>No LAN devices found yet.</p>{{end}}
+<form method="post" action="/wake"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Other Ethernet MAC<input name="mac" required placeholder="02:11:22:33:44:55"></label><button>Test wake</button></form>
+</section>
+<small>Farlink Router {{.Version}} · Local administration</small>
+</body></html>

@@ -1,0 +1,76 @@
+name: Farlink OpenWrt CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: farlink-openwrt-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Go and OpenWrt checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache-dependency-path: go.sum
+      - name: Check the daemon and protocol
+        run: |
+          set -euo pipefail
+          go vet ./...
+          go test -race ./...
+      - name: Check installer, init and cross-build scripts
+        run: |
+          set -euo pipefail
+          for script in install-openwrt.sh openwrt/files/farlink-router.init scripts/build-openwrt.sh; do
+            sh -n "$script"
+          done
+          shellcheck -s sh install-openwrt.sh scripts/build-openwrt.sh
+          shellcheck -s busybox openwrt/files/farlink-router.init
+
+  cross-build:
+    name: Linux ${{ matrix.arch }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64, armv7, mipsle, mips, riscv64]
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache-dependency-path: go.sum
+      - name: Cross-compile and verify package
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          scripts/build-openwrt.sh "$ARCH"
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          base=farlink-router-linux-$ARCH
+          file "$base" | grep -F 'statically linked'
+          tar -xzf "$base.tar.gz" -C "$RUNNER_TEMP"
+          cmp "$base" "$RUNNER_TEMP/$base/farlink-router"
+          test -x "$RUNNER_TEMP/$base/farlink-router.init"
+          test -s "$RUNNER_TEMP/$base/farlink-router.config"
+          cmp install-openwrt.sh "$RUNNER_TEMP/$base/install-openwrt.sh"
