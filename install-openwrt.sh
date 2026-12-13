@@ -44,7 +44,9 @@ fetch() {
 }
 
 [ "$(id -u)" = 0 ] || fail 'Run as root on OpenWrt.'
-[ -f /etc/openwrt_release ] && [ -f /etc/rc.common ] || fail 'Expected OpenWrt with procd.'
+if [ ! -f /etc/openwrt_release ] || [ ! -f /etc/rc.common ]; then
+	fail 'Expected OpenWrt with procd.'
+fi
 service=/etc/init.d/farlink-router
 config=/etc/config/farlink-router
 binary=/usr/sbin/farlink-router
@@ -87,12 +89,16 @@ else
 	fetch "$base/$archive" "$work/$archive"
 	expected=$(awk -v file="$archive" '$2 == file {print $1}' "$work/SHA256SUMS.txt")
 	actual=$(sha256sum "$work/$archive")
-	[ -n "$expected" ] && [ "${actual%% *}" = "$expected" ] || fail 'Archive SHA-256 mismatch.'
+	if [ -z "$expected" ] || [ "${actual%% *}" != "$expected" ]; then
+		fail 'Archive SHA-256 mismatch.'
+	fi
 	tar -xzf "$work/$archive" -C "$work"
 	src=$work/farlink-router-linux-$arch
 fi
 
-[ -f "$src/farlink-router" ] && [ -f "$src/farlink-router.init" ] && [ -f "$src/farlink-router.config" ] || fail 'Incomplete Farlink Router package.'
+if [ ! -f "$src/farlink-router" ] || [ ! -f "$src/farlink-router.init" ] || [ ! -f "$src/farlink-router.config" ]; then
+	fail 'Incomplete Farlink Router package.'
+fi
 mkdir -p /usr/sbin /etc/config /etc/init.d
 cp "$src/farlink-router" "$binary.new"
 cp "$src/farlink-router.init" "$service.new"
