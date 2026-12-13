@@ -1,5 +1,5 @@
 #!/bin/sh /etc/rc.common
-# shellcheck shell=busybox
+# shellcheck shell=dash
 # shellcheck disable=SC2034 # rc.common reads these variables.
 START=95
 # shellcheck disable=SC2034

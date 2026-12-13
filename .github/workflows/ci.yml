@@ -39,7 +39,7 @@ jobs:
             sh -n "$script"
           done
           shellcheck -s sh install-openwrt.sh scripts/build-openwrt.sh
-          shellcheck -s busybox openwrt/files/farlink-router.init
+          shellcheck -s dash openwrt/files/farlink-router.init
 
   cross-build:
     name: Linux ${{ matrix.arch }}
