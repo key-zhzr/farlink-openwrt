@@ -8,7 +8,7 @@ STOP=10
 USE_PROCD=1
 
 start_service() {
-	local enabled iface listen raw server name
+	local enabled iface listen raw server name ca_cert
 	config_load farlink-router
 	config_get_bool enabled main enabled 1
 	[ "$enabled" -eq 1 ] || return 0
@@ -17,11 +17,13 @@ start_service() {
 	config_get_bool raw main raw 1
 	config_get server main server
 	config_get name main name
+	config_get ca_cert main ca_cert
 
 	procd_open_instance
 	procd_set_param command /usr/sbin/farlink-router -iface "$iface" -listen "$listen" -raw="$raw"
 	[ -z "$server" ] || procd_append_param command -server "$server"
 	[ -z "$name" ] || procd_append_param command -name "$name"
+	[ -z "$ca_cert" ] || procd_set_param env "SSL_CERT_FILE=$ca_cert"
 	procd_set_param respawn 3600 5 5
 	procd_set_param stdout 1
 	procd_set_param stderr 1
